@@ -183,11 +183,11 @@ Como trabalho futuro, seria possível balancear a carga entre núcleos de desemp
 ├── amostras/              textos de entrada (.txt)
 ├── lib/jocl-2.0.4.jar     biblioteca OpenCL para Java
 ├── src/contagem/
-│   ├── Main.java          modo direto (arquivo + palavra) ou benchmark
-│   ├── Texto.java         leitura, normalização e conversão para bytes
+│   ├── Main.java          arquivo + palavra, ou benchmark
+│   ├── Texto.java         leitura, normalização e bytes
 │   ├── SerialCPU.java     versão serial
 │   ├── ParallelCPU.java   versão paralela com pool de threads
-│   ├── ParallelGPU.java   versão OpenCL (kernel incluído no arquivo)
+│   ├── ParallelGPU.java   versão OpenCL (com o kernel)
 │   ├── Benchmark.java     framework de teste e geração do CSV
 │   ├── Resumo.java        média, desvio padrão e speedup
 │   └── Graficos.java      gráficos em Swing/Java2D
@@ -235,7 +235,8 @@ SerialCPU: 1244 ocorrências em 5,37 ms
 ParallelCPU: 1244 ocorrências em 1,62 ms (12 threads)
 ParallelGPU: 1244 ocorrências em 2,03 ms (kernel: 0,76 ms)
 
-GPU: Intel(R) Iris(R) Xe Graphics | inicialização do OpenCL (uma vez): 370,6 ms
+GPU: Intel(R) Iris(R) Xe Graphics
+Inicialização do OpenCL (uma vez): 370,6 ms
 ```
 
 O benchmark completo leva cerca de 1 minuto e grava `resultados/resultados.csv`. Depois, `resumo` gera `resultados/resumo.csv` e `graficos` gera as imagens em `graficos/`.
@@ -290,7 +291,9 @@ limites[nThreads] = t.length;
 for (int k = 1; k < nThreads; k++) {
     int corte = (int) ((long) t.length * k / nThreads);
     corte = Math.max(corte, limites[k - 1]);
-    while (corte < t.length && Texto.ehLetra(t[corte - 1]) && Texto.ehLetra(t[corte])) {
+    while (corte < t.length
+            && Texto.ehLetra(t[corte - 1])
+            && Texto.ehLetra(t[corte])) {
         corte++;
     }
     limites[k] = corte;
@@ -300,7 +303,8 @@ List<Future<Integer>> partes = new ArrayList<>();
 for (int k = 0; k < nThreads; k++) {
     int de = limites[k];
     int ate = limites[k + 1];
-    partes.add(pool.submit(() -> SerialCPU.contarPalavras(t, de, ate, alvo)));
+    partes.add(pool.submit(
+            () -> SerialCPU.contarPalavras(t, de, ate, alvo)));
 }
 
 int total = 0;
@@ -354,9 +358,11 @@ __kernel void contar(__global const uchar* texto, const int n,
 ### ParallelGPU — lado Java (JOCL)
 
 ```java
-cl_mem memTexto = clCreateBuffer(contexto, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+cl_mem memTexto = clCreateBuffer(contexto,
+        CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
         n, Pointer.to(texto), null);
-cl_mem memPalavra = clCreateBuffer(contexto, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+cl_mem memPalavra = clCreateBuffer(contexto,
+        CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
         m, Pointer.to(palavra), null);
 cl_mem memParciais = clCreateBuffer(contexto, CL_MEM_WRITE_ONLY,
         (long) Sizeof.cl_int * grupos, null, null);
@@ -369,11 +375,13 @@ clSetKernelArg(kernel, 4, Sizeof.cl_mem, Pointer.to(memParciais));
 clSetKernelArg(kernel, 5, (long) Sizeof.cl_int * tamanhoGrupo, null);
 
 cl_event evento = new cl_event();
-clEnqueueNDRangeKernel(fila, kernel, 1, null, new long[]{global}, new long[]{tamanhoGrupo},
+clEnqueueNDRangeKernel(fila, kernel, 1, null,
+        new long[]{global}, new long[]{tamanhoGrupo},
         0, null, evento);
 
 int[] parciais = new int[grupos];
-clEnqueueReadBuffer(fila, memParciais, CL_TRUE, 0, (long) Sizeof.cl_int * grupos,
+clEnqueueReadBuffer(fila, memParciais, CL_TRUE, 0,
+        (long) Sizeof.cl_int * grupos,
         Pointer.to(parciais), 0, null, null);
 ```
 

@@ -48,7 +48,7 @@ public class Main {
         n = gpu.contar(t.bytes, alvoBytes);
         System.out.printf("ParallelGPU: %d ocorrências em %.2f ms (kernel: %.2f ms)%n",
                 n, ms(inicio), gpu.getUltimoTempoKernelMs());
-        System.out.printf("%nGPU: %s | inicialização do OpenCL (uma vez): %.1f ms%n",
+        System.out.printf("%nGPU: %s%nInicialização do OpenCL (uma vez): %.1f ms%n",
                 gpu.getNomeDispositivo(), inicializacao);
         gpu.fechar();
     }
