@@ -1,7 +1,7 @@
 # Análise comparativa de algoritmos com uso de paralelismo
 
 **Disciplina:** Computação Paralela e Concorrente — UNIFOR\
-**Dupla:** Guilherme Paiva de Medeiros · Henrique Chaves Mâcedo\
+**Dupla:** Guilherme Paiva de Medeiros · Henrique Chaves Macêdo\
 **Repositório:** https://github.com/guipaivaa/analise-paralelismo-contagem-palavras
 
 ---
