@@ -13,16 +13,36 @@ public class ParallelGPU {
 
             __kernel void contar(__global const uchar* texto, const int n,
                                  __global const uchar* palavra, const int m,
-                                 __global int* resultado) {
+                                 __global int* parciais, __local int* soma) {
                 int i = get_global_id(0);
-                resultado[i] = 0;
-                if (i + m > n) return;
-                for (int j = 0; j < m; j++) {
-                    if (texto[i + j] != palavra[j]) return;
+                int lid = get_local_id(0);
+
+                int achou = 0;
+                if (i + m <= n) {
+                    achou = 1;
+                    for (int j = 0; j < m; j++) {
+                        if (texto[i + j] != palavra[j]) {
+                            achou = 0;
+                            break;
+                        }
+                    }
+                    if (achou && i > 0 && ehLetra(texto[i - 1])) achou = 0;
+                    if (achou && i + m < n && ehLetra(texto[i + m])) achou = 0;
                 }
-                if (i > 0 && ehLetra(texto[i - 1])) return;
-                if (i + m < n && ehLetra(texto[i + m])) return;
-                resultado[i] = 1;
+
+                soma[lid] = achou;
+                barrier(CLK_LOCAL_MEM_FENCE);
+
+                for (int s = get_local_size(0) / 2; s > 0; s /= 2) {
+                    if (lid < s) {
+                        soma[lid] += soma[lid + s];
+                    }
+                    barrier(CLK_LOCAL_MEM_FENCE);
+                }
+
+                if (lid == 0) {
+                    parciais[get_group_id(0)] = soma[0];
+                }
             }
             """;
 
@@ -31,6 +51,7 @@ public class ParallelGPU {
     private final cl_program programa;
     private final cl_kernel kernel;
     private final String nomeDispositivo;
+    private final int tamanhoGrupo;
     private double ultimoTempoKernelMs;
 
     public ParallelGPU() {
@@ -56,35 +77,48 @@ public class ParallelGPU {
         this.programa = clCreateProgramWithSource(contexto, 1, new String[]{KERNEL}, null, null);
         clBuildProgram(programa, 0, null, null, null, null);
         this.kernel = clCreateKernel(programa, "contar", null);
+
+        long[] maximo = new long[1];
+        clGetKernelWorkGroupInfo(kernel, dispositivo, CL_KERNEL_WORK_GROUP_SIZE,
+                Sizeof.size_t, Pointer.to(maximo), null);
+        int grupo = 256;
+        while (grupo > maximo[0]) {
+            grupo /= 2;
+        }
+        this.tamanhoGrupo = grupo;
     }
 
     public int contar(byte[] texto, byte[] palavra) {
         int n = texto.length;
         int m = palavra.length;
+        int grupos = (n + tamanhoGrupo - 1) / tamanhoGrupo;
+        long global = (long) grupos * tamanhoGrupo;
 
         cl_mem memTexto = clCreateBuffer(contexto, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
                 n, Pointer.to(texto), null);
         cl_mem memPalavra = clCreateBuffer(contexto, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
                 m, Pointer.to(palavra), null);
-        cl_mem memResultado = clCreateBuffer(contexto, CL_MEM_WRITE_ONLY,
-                (long) Sizeof.cl_int * n, null, null);
+        cl_mem memParciais = clCreateBuffer(contexto, CL_MEM_WRITE_ONLY,
+                (long) Sizeof.cl_int * grupos, null, null);
 
         clSetKernelArg(kernel, 0, Sizeof.cl_mem, Pointer.to(memTexto));
         clSetKernelArg(kernel, 1, Sizeof.cl_int, Pointer.to(new int[]{n}));
         clSetKernelArg(kernel, 2, Sizeof.cl_mem, Pointer.to(memPalavra));
         clSetKernelArg(kernel, 3, Sizeof.cl_int, Pointer.to(new int[]{m}));
-        clSetKernelArg(kernel, 4, Sizeof.cl_mem, Pointer.to(memResultado));
+        clSetKernelArg(kernel, 4, Sizeof.cl_mem, Pointer.to(memParciais));
+        clSetKernelArg(kernel, 5, (long) Sizeof.cl_int * tamanhoGrupo, null);
 
         cl_event evento = new cl_event();
-        clEnqueueNDRangeKernel(fila, kernel, 1, null, new long[]{n}, null, 0, null, evento);
+        clEnqueueNDRangeKernel(fila, kernel, 1, null, new long[]{global}, new long[]{tamanhoGrupo},
+                0, null, evento);
 
-        int[] resultado = new int[n];
-        clEnqueueReadBuffer(fila, memResultado, CL_TRUE, 0, (long) Sizeof.cl_int * n,
-                Pointer.to(resultado), 0, null, null);
+        int[] parciais = new int[grupos];
+        clEnqueueReadBuffer(fila, memParciais, CL_TRUE, 0, (long) Sizeof.cl_int * grupos,
+                Pointer.to(parciais), 0, null, null);
 
         int total = 0;
-        for (int r : resultado) {
-            total += r;
+        for (int p : parciais) {
+            total += p;
         }
 
         long[] inicio = new long[1];
@@ -96,13 +130,17 @@ public class ParallelGPU {
         clReleaseEvent(evento);
         clReleaseMemObject(memTexto);
         clReleaseMemObject(memPalavra);
-        clReleaseMemObject(memResultado);
+        clReleaseMemObject(memParciais);
 
         return total;
     }
 
     public double getUltimoTempoKernelMs() {
         return ultimoTempoKernelMs;
+    }
+
+    public int getTamanhoGrupo() {
+        return tamanhoGrupo;
     }
 
     public String getNomeDispositivo() {
