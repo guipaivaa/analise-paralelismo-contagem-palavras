@@ -31,6 +31,7 @@ public class ParallelGPU {
     private final cl_program programa;
     private final cl_kernel kernel;
     private final String nomeDispositivo;
+    private double ultimoTempoKernelMs;
 
     public ParallelGPU() {
         CL.setExceptionsEnabled(true);
@@ -55,6 +56,53 @@ public class ParallelGPU {
         this.programa = clCreateProgramWithSource(contexto, 1, new String[]{KERNEL}, null, null);
         clBuildProgram(programa, 0, null, null, null, null);
         this.kernel = clCreateKernel(programa, "contar", null);
+    }
+
+    public int contar(byte[] texto, byte[] palavra) {
+        int n = texto.length;
+        int m = palavra.length;
+
+        cl_mem memTexto = clCreateBuffer(contexto, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+                n, Pointer.to(texto), null);
+        cl_mem memPalavra = clCreateBuffer(contexto, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
+                m, Pointer.to(palavra), null);
+        cl_mem memResultado = clCreateBuffer(contexto, CL_MEM_WRITE_ONLY,
+                (long) Sizeof.cl_int * n, null, null);
+
+        clSetKernelArg(kernel, 0, Sizeof.cl_mem, Pointer.to(memTexto));
+        clSetKernelArg(kernel, 1, Sizeof.cl_int, Pointer.to(new int[]{n}));
+        clSetKernelArg(kernel, 2, Sizeof.cl_mem, Pointer.to(memPalavra));
+        clSetKernelArg(kernel, 3, Sizeof.cl_int, Pointer.to(new int[]{m}));
+        clSetKernelArg(kernel, 4, Sizeof.cl_mem, Pointer.to(memResultado));
+
+        cl_event evento = new cl_event();
+        clEnqueueNDRangeKernel(fila, kernel, 1, null, new long[]{n}, null, 0, null, evento);
+
+        int[] resultado = new int[n];
+        clEnqueueReadBuffer(fila, memResultado, CL_TRUE, 0, (long) Sizeof.cl_int * n,
+                Pointer.to(resultado), 0, null, null);
+
+        int total = 0;
+        for (int r : resultado) {
+            total += r;
+        }
+
+        long[] inicio = new long[1];
+        long[] fim = new long[1];
+        clGetEventProfilingInfo(evento, CL_PROFILING_COMMAND_START, Sizeof.cl_ulong, Pointer.to(inicio), null);
+        clGetEventProfilingInfo(evento, CL_PROFILING_COMMAND_END, Sizeof.cl_ulong, Pointer.to(fim), null);
+        this.ultimoTempoKernelMs = (fim[0] - inicio[0]) / 1_000_000.0;
+
+        clReleaseEvent(evento);
+        clReleaseMemObject(memTexto);
+        clReleaseMemObject(memPalavra);
+        clReleaseMemObject(memResultado);
+
+        return total;
+    }
+
+    public double getUltimoTempoKernelMs() {
+        return ultimoTempoKernelMs;
     }
 
     public String getNomeDispositivo() {
