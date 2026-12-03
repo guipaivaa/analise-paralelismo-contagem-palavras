@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 
 public class Texto {
@@ -12,13 +13,24 @@ public class Texto {
     public final byte[] bytes;
 
     public Texto(Path arquivo) throws IOException {
-        this.nome = arquivo.getFileName().toString();
+        this(arquivo.getFileName().toString(),
+                new String(Files.readAllBytes(arquivo), StandardCharsets.UTF_8));
+    }
 
-        byte[] lidos = Files.readAllBytes(arquivo);
-        String conteudo = new String(lidos, StandardCharsets.UTF_8);
-        String minusculo = conteudo.toLowerCase(Locale.ROOT);
-        this.chars = minusculo.toCharArray();
+    public Texto(String nome, String conteudo) {
+        this.nome = nome;
+        this.chars = conteudo.toLowerCase(Locale.ROOT).toCharArray();
         this.bytes = codificar(this.chars);
+    }
+
+    public static Texto combinar(String nome, List<Texto> partes, int repeticoes) {
+        StringBuilder sb = new StringBuilder();
+        for (int r = 0; r < repeticoes; r++) {
+            for (Texto t : partes) {
+                sb.append(t.chars).append('\n');
+            }
+        }
+        return new Texto(nome, sb.toString());
     }
 
     public static boolean ehLetra(char c) {
